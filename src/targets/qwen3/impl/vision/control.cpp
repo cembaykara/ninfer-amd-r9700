@@ -113,8 +113,9 @@ VisionControl build_vision_control(const PreparedPromptData& prompt) {
                         for (std::int32_t inner_x = 0; inner_x < kMerge; ++inner_x) {
                             const std::int32_t y                  = block_y * kMerge + inner_y;
                             const std::int32_t x                  = block_x * kMerge + inner_x;
-                            control.position_ids[position_cursor] = y;
-                            control.position_ids[item_patches + position_cursor] = x;
+                            // Token-major [T,2] (y,x) — matches Tensor shape and Vision2D rope.
+                            control.position_ids[position_cursor * 2] = y;
+                            control.position_ids[position_cursor * 2 + 1] = x;
                             ++position_cursor;
 
                             const float yf        = coordinate(y, h);

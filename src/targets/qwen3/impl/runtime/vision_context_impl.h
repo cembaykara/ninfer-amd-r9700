@@ -492,15 +492,12 @@ VisionPrefillSession::VisionPrefillSession(DeviceContext& device, const LoadedMo
     batch_control_.cu_seqlens.reserve(total_segments + 1);
     batch_control_.cu_seqlens.push_back(0);
 
-    for (int axis = 0; axis < 2; ++axis) {
-        for (const VisionUseSpan& use : plan_.uses) {
-            const auto& control = plan_.control->items[use.item_index];
-            const auto begin    = control.position_ids.begin() +
-                                  static_cast<std::ptrdiff_t>(axis * control.patch_count);
-            batch_control_.position_ids.insert(
-                batch_control_.position_ids.end(), begin,
-                begin + static_cast<std::ptrdiff_t>(control.patch_count));
-        }
+    // Concatenate each item's token-major [T,2] position ids (y,x per patch).
+    for (const VisionUseSpan& use : plan_.uses) {
+        const auto& control = plan_.control->items[use.item_index];
+        batch_control_.position_ids.insert(batch_control_.position_ids.end(),
+                                           control.position_ids.begin(),
+                                           control.position_ids.end());
     }
     std::int32_t patch_base = 0;
     for (const VisionUseSpan& use : plan_.uses) {
