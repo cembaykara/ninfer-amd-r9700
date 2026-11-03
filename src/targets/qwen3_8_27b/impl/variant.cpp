@@ -82,6 +82,10 @@ void validate_token_interval(std::int32_t first, std::int32_t last) {
 }
 
 void validate_profile(WeightsProfile profile) {
+    if (profile == WeightsProfile::R9700Fp8Lut4 ||
+        profile == WeightsProfile::R9700Fp8Lut4VisionBf16) {
+        return;
+    }
     if (is_fp8_capped_profile(profile)) return;
     if (profile != WeightsProfile::R9700W8G32Candidate &&
         profile != WeightsProfile::R9700W8Bf16EmbeddingEvaluation &&
@@ -2884,6 +2888,7 @@ QType Variant::dflash_matrix_qtype(WeightsProfile profile) {
     case WeightsProfile::R9700Q4W8Evaluation:
         return QType::W8G32_F16S;
     case WeightsProfile::R9700Fp8Lut4:
+    case WeightsProfile::R9700Fp8Lut4VisionBf16:
 #define NINFER_QWEN38_FP8_ENDPOINT(symbol, id, base, embed, head) case WeightsProfile::symbol:
 #include "targets/qwen3_8_27b/impl/load/fp8_endpoint_selection.inc"
 #undef NINFER_QWEN38_FP8_ENDPOINT
@@ -2991,6 +2996,7 @@ std::size_t Variant::linear_workspace_capacity_bytes(WeightsProfile profile, std
         return ops::linear_workspace_capacity_bytes(QType::Q4G64_F16S, tokens,
                                                     TextConfig::intermediate);
     case WeightsProfile::R9700Fp8Lut4:
+    case WeightsProfile::R9700Fp8Lut4VisionBf16:
 #define NINFER_QWEN38_FP8_ENDPOINT(symbol, id, base, embed, head) case WeightsProfile::symbol:
 #include "targets/qwen3_8_27b/impl/load/fp8_endpoint_selection.inc"
 #undef NINFER_QWEN38_FP8_ENDPOINT
@@ -3002,6 +3008,7 @@ std::size_t Variant::linear_workspace_capacity_bytes(WeightsProfile profile, std
 std::size_t Variant::vision_linear_workspace_capacity_bytes(WeightsProfile profile,
                                                             std::int32_t tokens) {
     validate_profile(profile);
+    if (profile == WeightsProfile::R9700Fp8Lut4VisionBf16) return 0U;
     profile = fp8_capped_base_profile(profile);
     switch (profile) {
     case WeightsProfile::R9700Q4Fp8SelectiveCapDFlash2Q4Evaluation:
@@ -3045,6 +3052,7 @@ std::size_t Variant::vision_linear_workspace_capacity_bytes(WeightsProfile profi
         return ops::linear_workspace_capacity_bytes(QType::Q4G64_F16S, tokens,
                                                     VisionConfig::merger_hidden);
     case WeightsProfile::R9700Fp8Lut4:
+    case WeightsProfile::R9700Fp8Lut4VisionBf16:
 #define NINFER_QWEN38_FP8_ENDPOINT(symbol, id, base, embed, head) case WeightsProfile::symbol:
 #include "targets/qwen3_8_27b/impl/load/fp8_endpoint_selection.inc"
 #undef NINFER_QWEN38_FP8_ENDPOINT

@@ -4,6 +4,8 @@
 #include "artifact/reader.h"
 #include <string_view>
 
+#include <array>
+
 namespace ninfer::targets::qwen3_8_27b::detail::fp8_capped {
 
 struct Matrix {
@@ -21,7 +23,10 @@ inline constexpr Matrix matrices[] = {
 
 // The FP8LUT4 Text profile has its own protection set; every other profile uses its base recipe's.
 constexpr artifact::NumericFormat matrix_format(WeightsProfile profile, std::string_view name) {
-    if (!is_fp8lut4_text_profile(profile)) {
+    // All FP8LUT4 Text variants share the R9700Fp8Lut4 protection-set rows in the .inc.
+    if (is_fp8lut4_text_profile(profile)) {
+        profile = WeightsProfile::R9700Fp8Lut4;
+    } else {
         profile = fp8_capped_base_profile(profile);
         if (profile == WeightsProfile::R9700Q4Fp8SelectiveCapDFlash2Q4Evaluation)
             profile = WeightsProfile::R9700Q4Fp8SelectiveCapEvaluation;

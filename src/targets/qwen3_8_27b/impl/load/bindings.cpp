@@ -57,6 +57,7 @@ NumericFormat matrix_format(WeightsProfile profile, bool source_q4) {
     case WeightsProfile::R9700Q4W8MseDFlash2W8MseEvaluation:
         return source_q4 ? NumericFormat::Q4G64_F16S : NumericFormat::W8G32_F16S;
     case WeightsProfile::R9700Fp8Lut4:
+    case WeightsProfile::R9700Fp8Lut4VisionBf16:
 #define NINFER_QWEN38_FP8_ENDPOINT(symbol, id, base, embed, head) case WeightsProfile::symbol:
 #include "targets/qwen3_8_27b/impl/load/fp8_endpoint_selection.inc"
 #undef NINFER_QWEN38_FP8_ENDPOINT
@@ -323,6 +324,8 @@ ArtifactLoadPlan bind_artifact(artifact::Binder& binder, WeightsProfile weights_
     // outside its own FP8 protection set and the output head.
     const WeightsProfile text_profile = weights_profile;
     const bool fp8lut4_text           = is_fp8lut4_text_profile(weights_profile);
+    const bool vision_bf16 =
+        weights_profile == WeightsProfile::R9700Fp8Lut4VisionBf16;
     if (fp8lut4_text) weights_profile = fp8_capped_base_profile(weights_profile);
     (void)matrix_format(weights_profile, false);
     ArtifactLoadPlan load_plan;
@@ -410,9 +413,19 @@ ArtifactLoadPlan bind_artifact(artifact::Binder& binder, WeightsProfile weights_
     const artifact::TensorPlacement vision_placement =
         features.vision ? artifact::TensorPlacement::Device
                         : artifact::TensorPlacement::ValidateOnly;
-    const qwen3::VisionMatrixFormats vision_formats{.source_q4 =
-                                                        matrix_format(weights_profile, true),
-                                                    .other = matrix_format(weights_profile, false)};
+    // Protect vision formats for FP8LUT4 family:
+    // - VisionBf16 profile: exact BF16 tower (r9700-fp8lut4-vision-bf16)
+    // - stock FP8LUT4: pin Q4G64 tower (base-copy), never silently retarget
+    qwen3::VisionMatrixFormats vision_formats{
+        .source_q4 = matrix_format(weights_profile, true),
+        .other     = matrix_format(weights_profile, false)};
+    if (vision_bf16) {
+        vision_formats.source_q4 = NumericFormat::BF16;
+        vision_formats.other     = NumericFormat::BF16;
+    } else if (fp8lut4_text) {
+        vision_formats.source_q4 = NumericFormat::Q4G64_F16S;
+        vision_formats.other     = NumericFormat::Q4G64_F16S;
+    }
     out.vision_backbone = qwen3::bind_vision_backbone(binder, vision_formats, vision_placement);
     out.vision_merger_input =
         qwen3::bind_vision_merger_input(binder, vision_formats, vision_placement);
