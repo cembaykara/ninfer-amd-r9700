@@ -55,7 +55,6 @@ struct Qwen3_8_27BInstance {
 
     Qwen3_8_27BInstance(const Qwen3_8_27BInstance&)            = delete;
     Qwen3_8_27BInstance& operator=(const Qwen3_8_27BInstance&) = delete;
-    Qwen3_8_27BInstance(Qwen3_8_27BInstance&&) = default;  // needed for the variant ActiveTarget
 };
 
 struct LoadedDit {
@@ -73,7 +72,6 @@ struct DitInstance {
     ~DitInstance();
     DitInstance(const DitInstance&)            = delete;
     DitInstance& operator=(const DitInstance&) = delete;
-    DitInstance(DitInstance&&) = default;  // needed for the variant ActiveTarget
 };
 
 struct LoadedEncoder {
@@ -91,7 +89,6 @@ struct EncoderInstance {
     ~EncoderInstance();
     EncoderInstance(const EncoderInstance&)            = delete;
     EncoderInstance& operator=(const EncoderInstance&) = delete;
-    EncoderInstance(EncoderInstance&&) = default;  // needed for the variant ActiveTarget
 };
 
 struct LoadedVae {
@@ -109,10 +106,9 @@ struct VaeInstance {
     ~VaeInstance();
     VaeInstance(const VaeInstance&)            = delete;
     VaeInstance& operator=(const VaeInstance&) = delete;
-    VaeInstance(VaeInstance&&) = default;  // needed for the variant ActiveTarget
 };
 
-using ActiveTarget = std::unique_ptr<std::variant<Qwen3_8_27BInstance, DitInstance, EncoderInstance, VaeInstance>>;
+using ActiveTarget = std::unique_ptr<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>>>;
 
 struct ConstructedTarget {
     ActiveTarget active;

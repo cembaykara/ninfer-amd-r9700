@@ -157,9 +157,10 @@ public:
         active                = std::move(constructed.active);
         load                  = std::move(constructed.load);
         sampling_defaults     = constructed.sampling_defaults;
-        if (auto* qwen = std::get_if<targets::Qwen3_8_27BInstance>(&*active)) {
-            options.mixed_forward = qwen->program->mixed_forward();
-            executor              = std::make_unique<Executor>(*qwen, device, options);
+        if (auto* qwen = std::get_if<std::unique_ptr<targets::Qwen3_8_27BInstance>>(&*active)) {
+            if (*qwen == nullptr) { throw std::logic_error("Engine text target pointer is null"); }
+            options.mixed_forward = (*qwen)->program->mixed_forward();
+            executor              = std::make_unique<Executor>(**qwen, device, options);
         } else {
             // Encoder, DiT, or VAE: no text executor. POST /v1/ninfer/load replaces the file.
         }
@@ -196,30 +197,30 @@ namespace {
 // methods only make sense for the Qwen3 instance; the DiT is served via its ImageProgram.
 const targets::Qwen3_8_27BInstance& text_target(const targets::ActiveTarget& active) {
     if (active == nullptr) { throw std::logic_error("Engine target is not active"); }
-    const auto* qwen = std::get_if<targets::Qwen3_8_27BInstance>(&*active);
-    if (qwen == nullptr) { throw std::logic_error("Engine target is not a text model"); }
-    return *qwen;
+    const auto* qwen = std::get_if<std::unique_ptr<targets::Qwen3_8_27BInstance>>(&*active);
+    if (qwen == nullptr || *qwen == nullptr) { throw std::logic_error("Engine target is not a text model"); }
+    return **qwen;
 }
 
 const targets::VaeInstance& vae_target(const targets::ActiveTarget& active) {
     if (active == nullptr) { throw std::logic_error("Engine target is not active"); }
-    const auto* vae = std::get_if<targets::VaeInstance>(&*active);
-    if (vae == nullptr) { throw std::logic_error("Engine target is not the VAE"); }
-    return *vae;
+    const auto* vae = std::get_if<std::unique_ptr<targets::VaeInstance>>(&*active);
+    if (vae == nullptr || *vae == nullptr) { throw std::logic_error("Engine target is not the VAE"); }
+    return **vae;
 }
 
 const targets::DitInstance& dit_target(const targets::ActiveTarget& active) {
     if (active == nullptr) { throw std::logic_error("Engine target is not active"); }
-    const auto* dit = std::get_if<targets::DitInstance>(&*active);
-    if (dit == nullptr) { throw std::logic_error("Engine target is not the DiT"); }
-    return *dit;
+    const auto* dit = std::get_if<std::unique_ptr<targets::DitInstance>>(&*active);
+    if (dit == nullptr || *dit == nullptr) { throw std::logic_error("Engine target is not the DiT"); }
+    return **dit;
 }
 
 const targets::EncoderInstance& encoder_target(const targets::ActiveTarget& active) {
     if (active == nullptr) { throw std::logic_error("Engine target is not active"); }
-    const auto* enc = std::get_if<targets::EncoderInstance>(&*active);
-    if (enc == nullptr) { throw std::logic_error("Engine target is not the encoder"); }
-    return *enc;
+    const auto* enc = std::get_if<std::unique_ptr<targets::EncoderInstance>>(&*active);
+    if (enc == nullptr || *enc == nullptr) { throw std::logic_error("Engine target is not the encoder"); }
+    return **enc;
 }
 } // namespace
 
@@ -267,7 +268,7 @@ PromptCapabilities Engine::prompt_capabilities() const {
     if (impl_ == nullptr) { throw std::logic_error("Engine is moved from"); }
     // Image targets (encoder / DiT / VAE) have no chat prompt; the server still asks at startup.
     if (impl_->active == nullptr ||
-        std::get_if<targets::Qwen3_8_27BInstance>(&*impl_->active) == nullptr) {
+        std::get_if<std::unique_ptr<targets::Qwen3_8_27BInstance>>(&*impl_->active) == nullptr) {
         return PromptCapabilities{};
     }
     const auto& target = text_target(impl_->active);
@@ -465,9 +466,10 @@ LoadSummary Engine::load_artifact(const std::filesystem::path& path) {
     impl_->active                = std::move(constructed.active);
     impl_->load                  = std::move(constructed.load);
     impl_->sampling_defaults     = constructed.sampling_defaults;
-    if (auto* qwen = std::get_if<targets::Qwen3_8_27BInstance>(&*impl_->active)) {
-        impl_->options.mixed_forward = qwen->program->mixed_forward();
-        impl_->executor = std::make_unique<Engine::Impl::Executor>(*qwen, impl_->device, impl_->options);
+    if (auto* qwen = std::get_if<std::unique_ptr<targets::Qwen3_8_27BInstance>>(&*impl_->active)) {
+        if (*qwen == nullptr) { throw std::logic_error("Engine text target pointer is null"); }
+        impl_->options.mixed_forward = (*qwen)->program->mixed_forward();
+        impl_->executor = std::make_unique<Engine::Impl::Executor>(**qwen, impl_->device, impl_->options);
     }
     return impl_->load;
 }
