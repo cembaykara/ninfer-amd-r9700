@@ -14,7 +14,6 @@ import torch
 
 from tools.artifact.container import ArtifactIdentity, ArtifactWriter
 from tools.convert.common.quantize import pick_device
-from tools.convert.common.safetensors import ShardReader
 from tools.convert.qwen3.common import conversion as family_conversion
 from tools.convert.qwen3.common.recipe import materialize_recipe
 
@@ -41,7 +40,7 @@ def convert(
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with (
-        ShardReader.from_file(Path(model_dir) / source_recipe.WEIGHTS_FILENAME) as reader,
+        source_recipe.open_reader(model_dir) as reader,
         ArtifactWriter(output, identity, object_plan.specs) as writer,
     ):
         if writer.objects != object_plan.objects:

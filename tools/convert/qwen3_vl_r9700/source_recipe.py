@@ -124,8 +124,16 @@ def source_requirements() -> dict[str, SourceTensor]:
     return _recipe_source_requirements(RECIPE_SPECS)
 
 
+def open_reader(model_dir: str | Path) -> ShardReader:
+    """Single model.safetensors or an indexed multi-shard directory."""
+    weights_file = Path(model_dir) / WEIGHTS_FILENAME
+    if weights_file.is_file():
+        return ShardReader.from_file(weights_file)
+    return ShardReader(model_dir)
+
+
 def preflight_sources(model_dir: str | Path) -> SourcePreflight:
-    with ShardReader.from_file(Path(model_dir) / WEIGHTS_FILENAME) as reader:
+    with open_reader(model_dir) as reader:
         return preflight_source_reader(reader, RECIPE_SPECS)
 
 

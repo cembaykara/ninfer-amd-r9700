@@ -6656,10 +6656,13 @@ bool KVDiskCache::prepare_spill(std::uint64_t ram_id, bool emergency,
             }
         }
         const std::uint64_t logical_needed = append_bytes > credit ? append_bytes - credit : 0;
-        if (!physical_room(append_bytes)) { return refuse(KvDiskDropReason::SpillNoRoom); }
+        // Evict first so the physical_room reserve (packed_retained_bytes) reflects the
+        // space we just freed; otherwise a full cache on a tight filesystem refuses every
+        // spill before eviction can run (the wedged-cache / no-host_disk-restore symptom).
         if (!make_capacity(logical_needed, lock)) {
             return refuse(KvDiskDropReason::SpillNoCapacity);
         }
+        if (!physical_room(append_bytes)) { return refuse(KvDiskDropReason::SpillNoRoom); }
 
         session.epoch = next_spill_epoch_++;
         if (next_spill_epoch_ == 0) { next_spill_epoch_ = 1; }
