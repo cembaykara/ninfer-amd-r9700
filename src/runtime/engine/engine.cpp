@@ -162,7 +162,8 @@ public:
             options.mixed_forward = (*qwen)->program->mixed_forward();
             executor              = std::make_unique<Executor>(**qwen, device, options);
         } else {
-            // Encoder, DiT, or VAE: no text executor. POST /v1/ninfer/load replaces the file.
+            // Encoder, DiT, VAE, or Qwen4 (C2a stub): no text executor yet. POST
+            // /v1/ninfer/load replaces the file; C5 gives Qwen4 its own executor.
         }
     }
 
@@ -452,6 +453,9 @@ LoadSummary Engine::load_artifact(const std::filesystem::path& path) {
     impl_->executor.reset();
     impl_->device.synchronize_all();
     impl_->active.reset();
+    // The rendered-bytes encode cache is tokenizer/chat-template specific; a swapped
+    // artifact (e.g. Qwen4 tiktoken) must not reuse the prior model committed entries.
+    impl_->host_encode_cache.clear();
     targets::ConstructedTarget constructed;
     try {
         constructed = targets::construct_target(next, impl_->device);

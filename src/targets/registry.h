@@ -6,6 +6,7 @@
 #include <ninfer/targets/qwen_image_21/package.h>
 #include <ninfer/targets/qwen3_vl/package.h>
 #include <ninfer/targets/qwen_image_vae/package.h>
+#include <ninfer/targets/qwen4/package.h>
 
 #include <memory>
 #include <optional>
@@ -24,6 +25,7 @@ registered_target_key(std::string_view model_id) noexcept {
     if (model_id == qwen_image_21::Package::model_id) { return qwen_image_21::Package::target_key; }
     if (model_id == qwen3_vl::Package::model_id) { return qwen3_vl::Package::target_key; }
     if (model_id == qwen_image_vae::Package::model_id) { return qwen_image_vae::Package::target_key; }
+    if (model_id == qwen4::Package::model_id) { return qwen4::Package::target_key; }
     return std::nullopt;
 }
 
@@ -108,7 +110,25 @@ struct VaeInstance {
     VaeInstance& operator=(const VaeInstance&) = delete;
 };
 
-using ActiveTarget = std::unique_ptr<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>>>;
+
+struct LoadedQwen4 {
+    std::unique_ptr<qwen4::Package::LoadedModel> model;
+    explicit LoadedQwen4(std::unique_ptr<qwen4::Package::LoadedModel> m);
+    ~LoadedQwen4();
+    LoadedQwen4(const LoadedQwen4&)            = delete;
+    LoadedQwen4& operator=(const LoadedQwen4&) = delete;
+};
+
+struct Qwen4Instance {
+    using Package = qwen4::Package;
+    std::unique_ptr<LoadedQwen4> loaded;
+    Qwen4Instance(std::unique_ptr<LoadedQwen4> l);
+    ~Qwen4Instance();
+    Qwen4Instance(const Qwen4Instance&)            = delete;
+    Qwen4Instance& operator=(const Qwen4Instance&) = delete;
+};
+
+using ActiveTarget = std::unique_ptr<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>, std::unique_ptr<Qwen4Instance>>>;
 
 struct ConstructedTarget {
     ActiveTarget active;

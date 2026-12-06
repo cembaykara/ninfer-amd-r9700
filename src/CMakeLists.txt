@@ -10,6 +10,7 @@ function(ninfer_r9700_internal_includes target)
     ${PROJECT_SOURCE_DIR}/src/targets/qwen_image_21/export
     ${PROJECT_SOURCE_DIR}/src/targets/qwen_image_vae/export
     ${PROJECT_SOURCE_DIR}/src/targets/qwen3_vl/export
+    ${PROJECT_SOURCE_DIR}/src/targets/qwen4/export
     ${PROJECT_SOURCE_DIR}/third_party)
 endfunction()
 
@@ -33,6 +34,7 @@ add_library(ninfer_r9700_core STATIC
   targets/qwen3/impl/state/decoder_state.cpp
   targets/qwen3/impl/state/decoder_state_transaction.hip
   targets/qwen3_8_27b/impl/r9700_full_attention.hip
+  targets/qwen4/impl/hyper_connection.hip
   ops/r9700/eager/eager_tensor_ops.cpp
   ops/r9700/eager/embedding_staging.cpp
   ops/r9700/eager/eager_ops.hip
@@ -288,7 +290,8 @@ add_library(ninfer_engine STATIC
   runtime/engine/public_types.cpp
   runtime/engine/engine.cpp
   targets/registry.cpp
-  targets/qwen3_8_27b/impl/package.cpp)
+  targets/qwen3_8_27b/impl/package.cpp
+  targets/qwen4/impl/package.cpp)
 ninfer_r9700_internal_includes(ninfer_engine)
 set_target_properties(ninfer_engine PROPERTIES
   HIP_ARCHITECTURES gfx1201)

@@ -89,6 +89,12 @@ ninfer_add_r9700_test(ninfer_sampling_defaults_test
 ninfer_add_r9700_test(ninfer_gdn_replay_records_test
   SOURCES test_gdn_replay_records.cpp
   LIBRARIES ninfer_r9700_core)
+# Qwen4 hyper-connection (C2a): 4-stream GatedResidual mix + post-block write-back vs FP64 oracle.
+ninfer_add_r9700_test(ninfer_qwen4_hyper_connection_test
+  SOURCES test_qwen4_hyper_connection.cpp
+  LIBRARIES ninfer_r9700_core)
+set_tests_properties(ninfer_qwen4_hyper_connection_test PROPERTIES
+  LABELS "r9700" RESOURCE_LOCK r9700_device TIMEOUT 300)
 ninfer_add_r9700_test(ninfer_r9700_linear_prefill_dispatch_test
   SOURCES test_r9700_linear_prefill_dispatch.cpp)
 ninfer_add_r9700_test(ninfer_r9700_a8q4_scalar_base_bounds_test

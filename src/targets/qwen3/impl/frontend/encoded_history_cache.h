@@ -56,6 +56,10 @@ public:
 
     [[nodiscard]] std::size_t size() const;
 
+    // Drops every committed entry; the Engine calls this on each artifact load because the
+    // rendered-bytes keys are tokenizer/chat-template specific and must not survive a swap.
+    void clear();
+
 private:
     struct Entry {
         std::string bytes;

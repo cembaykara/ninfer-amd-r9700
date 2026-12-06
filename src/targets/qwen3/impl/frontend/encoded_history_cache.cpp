@@ -191,6 +191,12 @@ std::size_t EncodedHistoryCache::size() const {
     return entries_.size();
 }
 
+void EncodedHistoryCache::clear() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    entries_.clear();
+    clock_ = 0;
+}
+
 std::optional<EncodedChat>
 try_splice_encoded_chat(const Tokenizer& tokenizer, std::span<const int> committed_ids,
                         std::string_view full, std::size_t n,

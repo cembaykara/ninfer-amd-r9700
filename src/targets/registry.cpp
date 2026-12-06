@@ -176,7 +176,7 @@ ConstructedTarget construct_registered(const EngineOptions& options, DeviceConte
     summary.peak_staging_bytes   = stats.peak_staging_bytes;
     summary.tensor_count         = stats.tensor_count;
     summary.resource_count       = stats.resource_count;
-    return ConstructedTarget{.active            = ActiveTarget(std::make_unique<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>>>(std::in_place_type<std::unique_ptr<Qwen3_8_27BInstance>>, std::move(instance))),
+    return ConstructedTarget{.active            = ActiveTarget(std::make_unique<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>, std::unique_ptr<Qwen4Instance>>>(std::in_place_type<std::unique_ptr<Qwen3_8_27BInstance>>, std::move(instance))),
                              .load              = std::move(summary),
                              .sampling_defaults = sampling_defaults};
 }
@@ -219,6 +219,10 @@ LoadedVae::LoadedVae(std::unique_ptr<qwen_image_vae::Package::LoadedModel> m, De
 LoadedVae::~LoadedVae() = default;
 VaeInstance::VaeInstance(std::unique_ptr<LoadedVae> l) : loaded(std::move(l)) {}
 VaeInstance::~VaeInstance() = default;
+LoadedQwen4::LoadedQwen4(std::unique_ptr<qwen4::Package::LoadedModel> m) : model(std::move(m)) {}
+LoadedQwen4::~LoadedQwen4() = default;
+Qwen4Instance::Qwen4Instance(std::unique_ptr<LoadedQwen4> l) : loaded(std::move(l)) {}
+Qwen4Instance::~Qwen4Instance() = default;
 
 ConstructedTarget construct_diffusion(const EngineOptions& options, DeviceContext& device,
                                       artifact::Reader& reader, Clock::time_point load_start,
@@ -244,7 +248,7 @@ ConstructedTarget construct_diffusion(const EngineOptions& options, DeviceContex
     summary.model_id       = identity.model_id;
     summary.weights_id     = identity.weights_id;
     summary.load_seconds   = std::chrono::duration<double>(Clock::now() - load_start).count();
-    return ConstructedTarget{.active            = ActiveTarget(std::make_unique<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>>>(std::in_place_type<std::unique_ptr<DitInstance>>, std::move(instance))),
+    return ConstructedTarget{.active            = ActiveTarget(std::make_unique<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>, std::unique_ptr<Qwen4Instance>>>(std::in_place_type<std::unique_ptr<DitInstance>>, std::move(instance))),
                              .load              = std::move(summary),
                              .sampling_defaults = ModelSamplingDefaults{}};
 }
@@ -273,7 +277,7 @@ ConstructedTarget construct_encoder(const EngineOptions& options, DeviceContext&
     summary.model_id       = identity.model_id;
     summary.weights_id     = identity.weights_id;
     summary.load_seconds   = std::chrono::duration<double>(Clock::now() - load_start).count();
-    return ConstructedTarget{.active            = ActiveTarget(std::make_unique<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>>>(std::in_place_type<std::unique_ptr<EncoderInstance>>, std::move(instance))),
+    return ConstructedTarget{.active            = ActiveTarget(std::make_unique<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>, std::unique_ptr<Qwen4Instance>>>(std::in_place_type<std::unique_ptr<EncoderInstance>>, std::move(instance))),
                              .load              = std::move(summary),
                              .sampling_defaults = ModelSamplingDefaults{}};
 }
@@ -302,9 +306,39 @@ ConstructedTarget construct_vae(const EngineOptions& options, DeviceContext& dev
     summary.model_id       = identity.model_id;
     summary.weights_id     = identity.weights_id;
     summary.load_seconds   = std::chrono::duration<double>(Clock::now() - load_start).count();
-    return ConstructedTarget{.active            = ActiveTarget(std::make_unique<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>>>(std::in_place_type<std::unique_ptr<VaeInstance>>, std::move(instance))),
+    return ConstructedTarget{.active            = ActiveTarget(std::make_unique<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>, std::unique_ptr<Qwen4Instance>>>(std::in_place_type<std::unique_ptr<VaeInstance>>, std::move(instance))),
                              .load              = std::move(summary),
                              .sampling_defaults = ModelSamplingDefaults{}};
+}
+
+
+ConstructedTarget construct_qwen4(const EngineOptions& options, DeviceContext& device,
+                                  artifact::Reader& reader, Clock::time_point load_start,
+                                  std::string_view target_key) {
+    const auto& identity = reader.identity();
+    artifact::Binder binder(reader);
+    EngineOptions planned          = options;
+    planned.model_id               = identity.model_id;
+    planned.weights_id             = identity.weights_id;
+    planned.artifact_file_identity = reader.file_identity();
+    auto load_plan = qwen4::Package::plan_load(binder, planned,
+                                               qwen4::Package::WeightsProfile::R9700Stub);
+    auto progress     = artifact_progress(options.load_progress);
+    auto materialized = artifact::materialize(reader, load_plan.materialization(), device,
+                                              progress.callback ? &progress : nullptr);
+    auto model = qwen4::Package::construct_loaded_model(std::move(load_plan),
+                                                        std::move(materialized));
+    device.synchronize();
+    auto loaded   = std::make_unique<LoadedQwen4>(std::move(model));
+    auto instance = std::make_unique<Qwen4Instance>(std::move(loaded));
+    LoadSummary summary;
+    summary.target         = std::string(target_key);
+    summary.model_id       = identity.model_id;
+    summary.weights_id     = identity.weights_id;
+    summary.load_seconds   = std::chrono::duration<double>(Clock::now() - load_start).count();
+    return ConstructedTarget{.active = ActiveTarget(std::make_unique<std::variant<std::unique_ptr<Qwen3_8_27BInstance>, std::unique_ptr<DitInstance>, std::unique_ptr<EncoderInstance>, std::unique_ptr<VaeInstance>, std::unique_ptr<Qwen4Instance>>>(std::in_place_type<std::unique_ptr<Qwen4Instance>>, std::move(instance))),
+                             .load              = std::move(summary),
+                             .sampling_defaults = qwen4::Package::sampling_defaults(identity.model_id)};
 }
 
 ConstructedTarget construct_target(const EngineOptions& options, DeviceContext& device) {
@@ -323,6 +357,9 @@ ConstructedTarget construct_target(const EngineOptions& options, DeviceContext& 
         }
         if (identity.model_id == qwen_image_vae::Package::model_id) {
             return construct_vae(options, device, reader, load_start, *target_key);
+        }
+        if (identity.model_id == qwen4::Package::model_id) {
+            return construct_qwen4(options, device, reader, load_start, *target_key);
         }
         return construct_registered<qwen3_8_27b::Package, LoadedQwen3_8_27B, Qwen3_8_27BInstance>(
             options, device, reader, load_start, *target_key);
