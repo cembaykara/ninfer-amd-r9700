@@ -25,6 +25,7 @@ namespace ninfer::ops {
  * positions is contiguous and theta is positive and finite. Q/K tensors are BF16
  * [head_dim,heads,T] with positive head counts, contiguous head features and heads, and an optional
  * padded token stride. The registered domains are the Qwen3.8 D256/R64 Text Q/K geometry 24/4,
+ * the additive Qwen4 QSA D256/R64 Text Q/K geometry 16/2 (same Text 1-D/MRoPE formula and theta),
  * D128/R128 1-D DFlash geometry 32/8, and Vision geometry 16/16. q and k must not
  * overlap one another or positions. Disjoint token-interleaved Q/K payloads are legal even when
  * their padded bounding spans intersect. The Op mutates only dimensions [0,rotary_dim) of the
@@ -43,7 +44,8 @@ void rope(const Tensor& positions, int rotary_dim, float theta, Tensor& x, hipSt
 
 /**
  * Qwen3.8 Text Q/K RMSNorm followed by RoPE in one pass. For each head row x[256] of q (24 heads)
- * and k (4 heads) with its gain w (q_norm or k_norm, BF16 [256], unit offset):
+ * and k (4 heads) — or the additive Qwen4 QSA 16/2 head counts — with its gain w (q_norm or
+ * k_norm, BF16 [256], unit offset):
  *
  *   n = BF16(x * rsqrt(mean(x^2) + eps) * (w + 1))       (the public normalization seam)
  *   out = rope(n)                                        (the Text 1-D/MRoPE formula above)

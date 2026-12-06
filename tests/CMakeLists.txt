@@ -95,6 +95,12 @@ ninfer_add_r9700_test(ninfer_qwen4_hyper_connection_test
   LIBRARIES ninfer_r9700_core)
 set_tests_properties(ninfer_qwen4_hyper_connection_test PROPERTIES
   LABELS "r9700" RESOURCE_LOCK r9700_device TIMEOUT 300)
+# Qwen4 QSA (C2b): additive Text 16/2 RoPE leaf (24/4 still selected) + indexer selection vs oracle.
+ninfer_add_r9700_test(ninfer_qwen4_qsa_test
+  SOURCES test_qwen4_qsa.cpp
+  LIBRARIES ninfer_r9700_core)
+set_tests_properties(ninfer_qwen4_qsa_test PROPERTIES
+  LABELS "r9700" RESOURCE_LOCK r9700_device TIMEOUT 300)
 ninfer_add_r9700_test(ninfer_r9700_linear_prefill_dispatch_test
   SOURCES test_r9700_linear_prefill_dispatch.cpp)
 ninfer_add_r9700_test(ninfer_r9700_a8q4_scalar_base_bounds_test

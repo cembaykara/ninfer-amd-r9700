@@ -211,8 +211,11 @@ void require_layout(const Tensor& tensor, const char* label, int head_dim, int h
 }
 
 Profile pair_profile(int axes, int rotary_dim, float theta, const Tensor& q, const Tensor& k) {
+    // Text Q/K geometry: the 27B 24/4 heretic shape and the additive Qwen4 QSA 16/2 shape share the
+    // D256/R64/theta1e7 Text RoPE; only the head counts differ.
     if ((axes == 1 || axes == 3) && rotary_dim == kTextR && theta == 1.0e7F && q.ne[0] == kTextD &&
-        q.ne[1] == kTextQ && k.ne[0] == kTextD && k.ne[1] == kTextK) {
+        k.ne[0] == kTextD &&
+        ((q.ne[1] == kTextQ && k.ne[1] == kTextK) || (q.ne[1] == kQsaQ && k.ne[1] == kQsaK))) {
         return axes == 1 ? Profile::Text1D : Profile::TextMrope;
     }
     if (axes == 1 && rotary_dim == kDflashD && theta == 1.0e7F && q.ne[0] == kDflashD &&
@@ -228,7 +231,7 @@ Profile pair_profile(int axes, int rotary_dim, float theta, const Tensor& q, con
 
 Profile single_profile(int axes, int rotary_dim, float theta, const Tensor& x) {
     if ((axes == 1 || axes == 3) && rotary_dim == kTextR && theta == 1.0e7F && x.ne[0] == kTextD &&
-        (x.ne[1] == kTextQ || x.ne[1] == kTextK)) {
+        (x.ne[1] == kTextQ || x.ne[1] == kTextK || x.ne[1] == kQsaQ || x.ne[1] == kQsaK)) {
         return axes == 1 ? Profile::Text1D : Profile::TextMrope;
     }
     if (axes == 1 && rotary_dim == kDflashD && theta == 1.0e7F && x.ne[0] == kDflashD &&
@@ -295,25 +298,45 @@ void launch(Profile profile, const Tensor& positions, Tensor& q, Tensor* k, hipS
     const auto ks = k == nullptr ? 0 : k->nb[2] / static_cast<std::int64_t>(sizeof(hip_bfloat16));
     switch (profile) {
     case Profile::Text1D:
-        if (k != nullptr)
-            launch_profile<Profile::Text1D, 256, 32, 24, 4>(pos, q_data, k_data, tokens, qs, ks,
-                                                            stream);
-        else if (q.ne[1] == 24)
+        if (k != nullptr) {
+            if (q.ne[1] == 24)
+                launch_profile<Profile::Text1D, 256, 32, 24, 4>(pos, q_data, k_data, tokens, qs, ks,
+                                                                stream);
+            else
+                launch_profile<Profile::Text1D, 256, 32, 16, 2>(pos, q_data, k_data, tokens, qs, ks,
+                                                                stream);
+        } else if (q.ne[1] == 24)
             launch_profile<Profile::Text1D, 256, 32, 24, 0>(pos, q_data, nullptr, tokens, qs, 0,
                                                             stream);
-        else
+        else if (q.ne[1] == 16)
+            launch_profile<Profile::Text1D, 256, 32, 16, 0>(pos, q_data, nullptr, tokens, qs, 0,
+                                                            stream);
+        else if (q.ne[1] == 4)
             launch_profile<Profile::Text1D, 256, 32, 4, 0>(pos, q_data, nullptr, tokens, qs, 0,
+                                                           stream);
+        else
+            launch_profile<Profile::Text1D, 256, 32, 2, 0>(pos, q_data, nullptr, tokens, qs, 0,
                                                            stream);
         break;
     case Profile::TextMrope:
-        if (k != nullptr)
-            launch_profile<Profile::TextMrope, 256, 32, 24, 4>(pos, q_data, k_data, tokens, qs, ks,
-                                                               stream);
-        else if (q.ne[1] == 24)
+        if (k != nullptr) {
+            if (q.ne[1] == 24)
+                launch_profile<Profile::TextMrope, 256, 32, 24, 4>(pos, q_data, k_data, tokens, qs,
+                                                                   ks, stream);
+            else
+                launch_profile<Profile::TextMrope, 256, 32, 16, 2>(pos, q_data, k_data, tokens, qs,
+                                                                   ks, stream);
+        } else if (q.ne[1] == 24)
             launch_profile<Profile::TextMrope, 256, 32, 24, 0>(pos, q_data, nullptr, tokens, qs, 0,
                                                                stream);
-        else
+        else if (q.ne[1] == 16)
+            launch_profile<Profile::TextMrope, 256, 32, 16, 0>(pos, q_data, nullptr, tokens, qs, 0,
+                                                               stream);
+        else if (q.ne[1] == 4)
             launch_profile<Profile::TextMrope, 256, 32, 4, 0>(pos, q_data, nullptr, tokens, qs, 0,
+                                                              stream);
+        else
+            launch_profile<Profile::TextMrope, 256, 32, 2, 0>(pos, q_data, nullptr, tokens, qs, 0,
                                                               stream);
         break;
     case Profile::Dflash1D:
@@ -388,17 +411,26 @@ void qk_norm_rope(const Tensor& positions, int rotary_dim, float theta, const Te
         return t.dtype == DType::BF16 && t.data != nullptr &&
                reinterpret_cast<std::uintptr_t>(t.data) % 16U == 0U && t.nb[2] % 16 == 0;
     };
+    // Heretic 24/4 or the additive Qwen4 QSA 16/2 head counts; q_norm/k_norm are always the D256
+    // per-head gains.
+    const int qh = q.ne[1];
+    const int kh = k.ne[1];
+    const bool heretic_heads = qh == kTextQ && kh == kTextK;
+    const bool qsa_heads     = qh == kQsaQ && kh == kQsaK;
+    if (!(heretic_heads || qsa_heads)) {
+        throw std::invalid_argument("qk_norm_rope: unsupported Text head counts");
+    }
     if (!(eps > 0.0F) || !std::isfinite(eps) || !bf16_vector(q_norm, kTextD) ||
         !bf16_vector(k_norm, kTextD) || !aligned_rows(q) || !aligned_rows(k) || k.ne[2] != tokens ||
         qn.dtype != DType::BF16 || kn.dtype != DType::BF16 || !qn.is_contiguous() ||
-        !kn.is_contiguous() || qn.ne[0] != kTextD || qn.ne[1] != kTextQ || qn.ne[2] != tokens ||
-        kn.ne[0] != kTextD || kn.ne[1] != kTextK || kn.ne[2] != tokens ||
+        !kn.is_contiguous() || qn.ne[0] != kTextD || qn.ne[1] != qh || qn.ne[2] != tokens ||
+        kn.ne[0] != kTextD || kn.ne[1] != kh || kn.ne[2] != tokens ||
         reinterpret_cast<std::uintptr_t>(qn.data) % 16U != 0U ||
         reinterpret_cast<std::uintptr_t>(kn.data) % 16U != 0U) {
         throw std::invalid_argument("qk_norm_rope: invalid tensors");
     }
-    require_layout(q, "q", kTextD, kTextQ, tokens);
-    require_layout(k, "k", kTextD, kTextK, tokens);
+    require_layout(q, "q", kTextD, qh, tokens);
+    require_layout(k, "k", kTextD, kh, tokens);
     if (tokens == 0) { return; }
     const std::size_t p_bytes    = positions.bytes();
     const std::size_t outputs[2] = {qn.bytes(), kn.bytes()};
@@ -415,7 +447,9 @@ void qk_norm_rope(const Tensor& positions, int rotary_dim, float theta, const Te
     }
     const auto qs = q.nb[2] / static_cast<std::int64_t>(sizeof(hip_bfloat16));
     const auto ks = k.nb[2] / static_cast<std::int64_t>(sizeof(hip_bfloat16));
-    const dim3 grid(static_cast<unsigned>(tokens * kQkNormRopeGroups));
+    const int groups =
+        (qh + kh + kQkNormRopeWaves - 1) / kQkNormRopeWaves; // 7 for 24/4, 5 for 16/2
+    const dim3 grid(static_cast<unsigned>(tokens * groups));
     const auto* pos    = static_cast<const std::int32_t*>(positions.data);
     const auto* q_data = static_cast<const hip_bfloat16*>(q.data);
     const auto* k_data = static_cast<const hip_bfloat16*>(k.data);
@@ -423,12 +457,21 @@ void qk_norm_rope(const Tensor& positions, int rotary_dim, float theta, const Te
     const auto* kw     = static_cast<const hip_bfloat16*>(k_norm.data);
     auto* qo           = static_cast<hip_bfloat16*>(qn.data);
     auto* ko           = static_cast<hip_bfloat16*>(kn.data);
+    const unsigned threads = kQkNormRopeWaves * 32;
     if (profile == Profile::Text1D) {
-        qk_norm_rope_kernel<Profile::Text1D><<<grid, kQkNormRopeWaves * 32, 0, stream>>>(
-            pos, q_data, k_data, qs, ks, qw, kw, eps, qo, ko, tokens);
+        if (heretic_heads)
+            qk_norm_rope_kernel<Profile::Text1D, kTextQ, kTextK><<<grid, threads, 0, stream>>>(
+                pos, q_data, k_data, qs, ks, qw, kw, eps, qo, ko, tokens);
+        else
+            qk_norm_rope_kernel<Profile::Text1D, kQsaQ, kQsaK><<<grid, threads, 0, stream>>>(
+                pos, q_data, k_data, qs, ks, qw, kw, eps, qo, ko, tokens);
     } else {
-        qk_norm_rope_kernel<Profile::TextMrope><<<grid, kQkNormRopeWaves * 32, 0, stream>>>(
-            pos, q_data, k_data, qs, ks, qw, kw, eps, qo, ko, tokens);
+        if (heretic_heads)
+            qk_norm_rope_kernel<Profile::TextMrope, kTextQ, kTextK><<<grid, threads, 0, stream>>>(
+                pos, q_data, k_data, qs, ks, qw, kw, eps, qo, ko, tokens);
+        else
+            qk_norm_rope_kernel<Profile::TextMrope, kQsaQ, kQsaK><<<grid, threads, 0, stream>>>(
+                pos, q_data, k_data, qs, ks, qw, kw, eps, qo, ko, tokens);
     }
     HIP_CHECK(hipGetLastError());
 }

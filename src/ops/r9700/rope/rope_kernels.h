@@ -18,6 +18,11 @@ inline constexpr int kTextD         = 256;
 inline constexpr int kTextR         = 64;
 inline constexpr int kTextQ         = 24;
 inline constexpr int kTextK         = 4;
+// Qwen4-35B-A3B QSA Text Q/K geometry (additive leaf). Same D256/R64/theta1e7 Text RoPE as the
+// 27B 24/4 path; only the head counts differ (16 query / 2 KV). The 24/4 instantiation below is
+// unchanged and remains the one selected for heretic shapes.
+inline constexpr int kQsaQ          = 16;
+inline constexpr int kQsaK          = 2;
 inline constexpr int kDflashD       = 128;
 inline constexpr int kDflashQ       = 32;
 inline constexpr int kDflashK       = 8;
@@ -107,28 +112,33 @@ __device__ __forceinline__ void coefficient(const std::int32_t* positions, int t
 // only features [0,64) rotate (pair i with i + 32, lanes 0..3 with lanes 4..7).
 constexpr int kQkNormRopeWaves  = 4;
 constexpr int kQkNormRopeGroups = (kTextQ + kTextK + kQkNormRopeWaves - 1) / kQkNormRopeWaves;
-static_assert((kTextQ + kTextK) % kQkNormRopeWaves == 0);
 
-template <Profile P, class Cta>
+// The grouped CTA packing works for any head counts: ceil((QHeads+KHeads)/waves) groups, with a
+// per-block head guard absorbing the tail waves when the sum is not a multiple of the wave count
+// (16/2 -> 5 groups, last group half used). The 24/4 default keeps 7 fully-packed groups and the
+// guard never fires, so the heretic Text launch is bit-identical.
+template <Profile P, int QHeads = kTextQ, int KHeads = kTextK, class Cta>
 __device__ __forceinline__ void
 qk_norm_rope_body(const Cta& cta, const std::int32_t* positions, const hip_bfloat16* q,
                   const hip_bfloat16* k, std::int64_t q_stride, std::int64_t k_stride,
                   const hip_bfloat16* q_norm, const hip_bfloat16* k_norm, float eps,
                   hip_bfloat16* qn, hip_bfloat16* kn, int tokens) {
+    constexpr int kGroups = (QHeads + KHeads + kQkNormRopeWaves - 1) / kQkNormRopeWaves;
     const int block = static_cast<int>(cta.block().x);
-    const int token = block / kQkNormRopeGroups;
+    const int token = block / kGroups;
     const int head =
-        (block % kQkNormRopeGroups) * kQkNormRopeWaves + static_cast<int>(cta.thread()) / 32;
+        (block % kGroups) * kQkNormRopeWaves + static_cast<int>(cta.thread()) / 32;
     const int lane = static_cast<int>(cta.thread()) & 31;
     if (token >= tokens) { return; }
-    const bool is_query        = head < kTextQ;
+    if (head >= QHeads + KHeads) { return; }
+    const bool is_query        = head < QHeads;
     const hip_bfloat16* source = is_query ? q + static_cast<std::int64_t>(token) * q_stride +
                                                 static_cast<std::int64_t>(head) * kTextD
                                           : k + static_cast<std::int64_t>(token) * k_stride +
-                                                static_cast<std::int64_t>(head - kTextQ) * kTextD;
+                                                static_cast<std::int64_t>(head - QHeads) * kTextD;
     hip_bfloat16* destination =
-        is_query ? qn + (static_cast<std::int64_t>(token) * kTextQ + head) * kTextD
-                 : kn + (static_cast<std::int64_t>(token) * kTextK + head - kTextQ) * kTextD;
+        is_query ? qn + (static_cast<std::int64_t>(token) * QHeads + head) * kTextD
+                 : kn + (static_cast<std::int64_t>(token) * KHeads + head - QHeads) * kTextD;
     const uint4 packed           = reinterpret_cast<const uint4*>(source)[lane];
     const uint4 gains            = reinterpret_cast<const uint4*>(is_query ? q_norm : k_norm)[lane];
     const std::uint32_t words[4] = {packed.x, packed.y, packed.z, packed.w};
@@ -172,13 +182,13 @@ qk_norm_rope_body(const Cta& cta, const std::int32_t* positions, const hip_bfloa
     reinterpret_cast<uint4*>(destination)[lane] = uint4{out[0], out[1], out[2], out[3]};
 }
 
-template <Profile P>
+template <Profile P, int QHeads = kTextQ, int KHeads = kTextK>
 __global__ __launch_bounds__(kQkNormRopeWaves * 32) void qk_norm_rope_kernel(
     const std::int32_t* positions, const hip_bfloat16* q, const hip_bfloat16* k,
     std::int64_t q_stride, std::int64_t k_stride, const hip_bfloat16* q_norm,
     const hip_bfloat16* k_norm, float eps, hip_bfloat16* qn, hip_bfloat16* kn, int tokens) {
-    qk_norm_rope_body<P>(r9700::persistent::LaunchCta{}, positions, q, k, q_stride, k_stride,
-                         q_norm, k_norm, eps, qn, kn, tokens);
+    qk_norm_rope_body<P, QHeads, KHeads>(r9700::persistent::LaunchCta{}, positions, q, k, q_stride,
+                                         k_stride, q_norm, k_norm, eps, qn, kn, tokens);
 }
 
 } // namespace ninfer::ops::rope_kernels

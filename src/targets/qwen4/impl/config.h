@@ -75,4 +75,49 @@ struct VisionConfig {
     static constexpr int output_hidden = TextConfig::hidden;
 };
 
+// QSA (sparse full-attention) projection geometry for the 10 full-attention layers. Unlike the
+// 27B dense full-attention (24Q/4KV), Qwen4 uses 16Q/2KV at head_dim 256 with a per-head output
+// gate: q_proj emits both the query heads and the sigmoid gate (hence head_dim * 2). RoPE is the
+// additive Text Q/K 16/2 leaf (rope_kernels kQsaQ/kQsaK).
+struct QsaConfig {
+    static constexpr int query_heads = TextConfig::query_heads; // 16
+    static constexpr int kv_heads    = TextConfig::kv_heads;    // 2
+    static constexpr int head_dim    = TextConfig::head_dim;    // 256
+    static constexpr int rotary_dim  = TextConfig::rotary_dim;  // 64
+    static constexpr int hidden      = TextConfig::hidden;      // 2048
+    static constexpr int q_proj_out  = query_heads * head_dim * 2; // 8192 (query | gate)
+    static constexpr int k_proj_out  = kv_heads * head_dim;        // 512
+    static constexpr int v_proj_out  = kv_heads * head_dim;        // 512
+    static constexpr int o_proj_in   = query_heads * head_dim;     // 4096
+    [[nodiscard]] static constexpr int layers() {
+        return TextConfig::full_attention_layers();                // 10
+    }
+};
+
+// QSA token indexer geometry. The indexer is a lightweight per-token QK projection; its relu-score
+// top-k over mean-pooled, k-normed, RoPE'd key blocks selects <= budget tokens for the sparse read
+// on each full-attention layer. indexer_kv_heads is 1 (Qwen4-Exp QSA requirement) and budget is
+// divisible by compress_ratio. These per-indexer dims are provisional pending the C4 checkpoint
+// config.json (indexer_* fields); the indexer Op itself is geometry-generic and reads its extents
+// from the supplied tensors.
+struct IndexerConfig {
+    static constexpr int n_heads        = 16;
+    static constexpr int kv_heads       = 1;
+    static constexpr int head_dim       = 128;
+    static constexpr int budget         = 2048;
+    static constexpr int compress_ratio = 64;
+    static constexpr int block_topk     = budget / compress_ratio;   // 32
+    static constexpr int hidden         = TextConfig::hidden;         // 2048
+    static constexpr int rotary_dim     = TextConfig::rotary_dim;     // 64 (partial)
+    static constexpr float rope_theta   = TextConfig::rope_theta;     // 1e7
+    static constexpr float rms_epsilon  = TextConfig::rms_epsilon;    // 1e-6
+    static constexpr int qk_proj_out    = (n_heads + kv_heads) * head_dim; // 2176
+    // Max selected tokens emitted per query: budget block tokens + up to compress_ratio-1 tail.
+    static constexpr int max_selected   = budget + compress_ratio - 1;
+
+    static_assert(kv_heads == 1, "Qwen4-Exp QSA requires one indexer key head");
+    static_assert(budget % compress_ratio == 0, "budget must divide by compress_ratio");
+    static_assert(rotary_dim <= head_dim, "indexer rotary must fit the index head");
+};
+
 } // namespace ninfer::targets::qwen4::detail

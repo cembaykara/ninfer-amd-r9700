@@ -35,6 +35,7 @@ add_library(ninfer_r9700_core STATIC
   targets/qwen3/impl/state/decoder_state_transaction.hip
   targets/qwen3_8_27b/impl/r9700_full_attention.hip
   targets/qwen4/impl/hyper_connection.hip
+  targets/qwen4/impl/qsa_indexer.hip
   ops/r9700/eager/eager_tensor_ops.cpp
   ops/r9700/eager/embedding_staging.cpp
   ops/r9700/eager/eager_ops.hip
